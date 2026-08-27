@@ -1,0 +1,592 @@
+local Services = {
+Players = game:GetService("Players"),
+RunService = game:GetService("RunService"),
+UserInputService = game:GetService("UserInputService"),
+Workspace = game:GetService("Workspace"),
+CoreGui = game:GetService("CoreGui"),
+TweenService = game:GetService("TweenService"),
+ReplicatedStorage = game:GetService("ReplicatedStorage")
+}
+local LocalPlayer = Services.Players.LocalPlayer
+local Camera = Services.Workspace.CurrentCamera
+local State = {
+HitboxEnabled = false,
+HitboxSize = 15,
+FriendlyPlayers = {},
+AutoTpSafeEnabled = false,
+AutoCLEnabled = false,
+HighlightEnabled = false,
+ESPHighlightEnabled = false,
+FlyOrpheusEnabled = false,
+FlyOrpheusSpeed = 15,
+AutoClickerEnabled = false,
+Aimbot = {
+Enabled = false,
+AimLockActive = false,
+TeamCheck = false,
+KillCheck = true,
+WallCheck = false,
+AimPart = "Head",
+FOVRadius = 80,
+Smoothness = 10,
+CircleVisible = false,
+CircleColor = Color3.fromRGB(255, 255, 255),
+CircleTransparency = 0.7,
+CircleThickness = 2
+},
+AutoFarmGariEnabled = false,
+AutoFarmFazendeiroEnabled = false,
+NoclipEnabled = false,
+Spectating = false,
+SpectateTarget = nil,
+}
+local TeleportLocations = {
+Praca = CFrame.new(-1294.1842, 3.68992472, -162.852188),
+Prefeitura = CFrame.new(-1292.18823, 6.60852337, 169.766785),
+Banco = CFrame.new(-1405.34473, 1.23246074, -398.694702),
+CenterBank = CFrame.new(-1157.25977, 2.315413, -1000.95416),
+PRF = CFrame.new(-1994.63074, 6.37885952, 1886.17847),
+Concessionaria = CFrame.new(-970.959351, 5.29823542, -5.62179804),
+LojaImoveis = CFrame.new(-964.41333, 3.87698412, 55.2492104),
+Ilegal = CFrame.new(-1753.98865, 4.02870941, -445.309418),
+Armazem = CFrame.new(-2229.50439, 36.6282196, 6098.69678),
+Plantacao = CFrame.new(-3785.04663, 107.416, -1174.4856),
+LojaEquipamentos = CFrame.new(-1211.80762, 4.41305256, -395.926727),
+Joalheria = CFrame.new(-1833.71521, 3.47987986, -380.621094)
+}
+local FarmPoints = {
+Gari = {
+CFrame.new(-1548.10632, 4.02870989, -405.713684),
+CFrame.new(-1546.32886, 4.02870941, -382.746277)
+},
+Fazendeiro = {
+CFrame.new(-3370.44263, 35.4769325, 5449.66113),
+CFrame.new(-3309.35889, 35.4617081, 5401.24219)
+}
+}
+local ActiveConnections = {}
+local CreatedInstances = {}
+local function AddConnection(conn)
+table.insert(ActiveConnections, conn)
+end
+local function AddInstance(instance)
+table.insert(CreatedInstances, instance)
+end
+local DiscordLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/UI-Libs/main/discord%20lib.txt"))()
+local function Notify(title, content, icon)
+DiscordLib:Notification(title, content, icon)
+end
+local function TeleportPlayerToCFrame(cframe)
+if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+LocalPlayer.Character.HumanoidRootPart.CFrame = cframe
+Notify("Teleporte", "Teleportado com sucesso!", "ok")
+else
+Notify("Erro", "NÃ£o foi possÃ­vel teleportar. Personagem nÃ£o encontrado.", "fail")
+end
+end
+local function GetPlayerByName(name)
+name = name:lower()
+for _, player in ipairs(Services.Players:GetPlayers()) do
+if player.Name:lower():sub(1, #name) == name then
+return player
+end
+end
+return nil
+end
+local function HandleProximityPrompts(hrp, enabledState)
+local lastProximityCheck = tick()
+local proximityCheckInterval = 2
+local now = tick()
+if now - lastProximityCheck < proximityCheckInterval then return end
+lastProximityCheck = now
+for _, prompt in ipairs(Services.Workspace:GetDescendants()) do
+if not enabledState then break end
+if prompt:IsA("ProximityPrompt") and prompt.Enabled then
+local part = prompt.Parent
+if part and part:IsA("BasePart") then
+local distance = (part.Position - hrp.Position).Magnitude
+if distance <= 15 then
+pcall(function() fireproximityprompt(prompt) end)
+task.wait(0.2)
+break
+end
+end
+end
+end
+end
+local HitboxLoopConnection = nil
+local function UpdatePlayerHitbox(player, isFriendly, size, transparency, canCollide, massless)
+if not player or not player.Character then return end
+for _, part in pairs(player.Character:GetChildren()) do
+if part:IsA("BasePart") and (part.Name:lower():find("head") or part.Name:lower():find("cabeca") or part.Name:lower():find("cabesa")) then
+part.Size = Vector3.new(size, size, size)
+part.Transparency = transparency
+part.CanCollide = canCollide
+part.Massless = massless
+end
+end
+end
+local function StartHitboxLoop()
+if HitboxLoopConnection then return end
+HitboxLoopConnection = Services.RunService.Heartbeat:Connect(function()
+if not State.HitboxEnabled then return end
+for _, plr in pairs(Services.Players:GetPlayers()) do
+if plr ~= LocalPlayer then
+if State.FriendlyPlayers[plr.Name] then
+UpdatePlayerHitbox(plr, true, 2, 0, true, false)
+else
+UpdatePlayerHitbox(plr, false, State.HitboxSize, 0.7, false, true)
+end
+end
+end
+end)
+AddConnection(HitboxLoopConnection)
+end
+local function StopHitboxLoop()
+if HitboxLoopConnection then
+HitboxLoopConnection:Disconnect()
+HitboxLoopConnection = nil
+end
+for _, plr in pairs(Services.Players:GetPlayers()) do
+if plr ~= LocalPlayer and plr.Character then
+UpdatePlayerHitbox(plr, false, 2, 0, true, false)
+end
+end
+end
+local AutoTpSafeConnection = nil
+local function StartAutoTpSafe()
+if AutoTpSafeConnection then return end
+AutoTpSafeConnection = Services.RunService.Heartbeat:Connect(function()
+if not State.AutoTpSafeEnabled then return end
+local humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+if humanoid and humanoid.Health > 0 then
+local healthPercent = (humanoid.Health / humanoid.MaxHealth) * 100
+if healthPercent <= 35 then
+TeleportPlayerToCFrame(TeleportLocations.Praca)
+Notify("Auto TP Safe", "Teleportado para safe (vida baixa)!", "ok")
+end
+end
+end)
+AddConnection(AutoTpSafeConnection)
+end
+local function StopAutoTpSafe()
+if AutoTpSafeConnection then
+AutoTpSafeConnection:Disconnect()
+AutoTpSafeConnection = nil
+end
+end
+local AutoCLConnection = nil
+local function EnableAutoCL()
+if AutoCLConnection then AutoCLConnection:Disconnect() end
+local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local humanoid = char:WaitForChild("Humanoid")
+AutoCLConnection = humanoid.Died:Connect(function()
+if State.AutoCLEnabled then
+local ok = pcall(function() game:Shutdown() end)
+if not ok then pcall(function() game:Kick("AUTO CL ATIVADO") end) end
+end
+end)
+AddConnection(AutoCLConnection)
+end
+AddConnection(LocalPlayer.CharacterAdded:Connect(EnableAutoCL))
+if LocalPlayer.Character then EnableAutoCL() end
+local function ApplyHighlightToPlayer(player, enable)
+if not player or not player.Character then return end
+local highlight = player.Character:FindFirstChildOfClass("Highlight")
+if enable then
+if not highlight then
+local newHighlight = Instance.new("Highlight")
+newHighlight.FillTransparency = 1
+newHighlight.OutlineColor = Color3.fromRGB(0, 255, 0)
+newHighlight.Parent = player.Character
+AddInstance(newHighlight)
+end
+else
+if highlight then highlight:Destroy() end
+end
+end
+local function UpdateAllPlayerHighlights(enable)
+for _, plr in pairs(Services.Players:GetPlayers()) do
+if plr ~= LocalPlayer then
+ApplyHighlightToPlayer(plr, enable)
+end
+end
+end
+local PlayerAddedHighlightConnection = nil
+local PlayerRemovingHighlightConnection = nil
+local CharacterAddedHighlightConnections = {}
+local function StartHighlightSystem()
+if PlayerAddedHighlightConnection then return end
+UpdateAllPlayerHighlights(true)
+PlayerAddedHighlightConnection = Services.Players.PlayerAdded:Connect(function(player)
+if State.HighlightEnabled then
+local charAddedConn
+charAddedConn = player.CharacterAdded:Connect(function(char)
+ApplyHighlightToPlayer(player, true)
+if CharacterAddedHighlightConnections[player] then
+CharacterAddedHighlightConnections[player]:Disconnect()
+end
+CharacterAddedHighlightConnections[player] = charAddedConn
+end)
+AddConnection(charAddedConn)
+if player.Character then
+ApplyHighlightToPlayer(player, true)
+end
+end
+end)
+AddConnection(PlayerAddedHighlightConnection)
+PlayerRemovingHighlightConnection = Services.Players.PlayerRemoving:Connect(function(player)
+if CharacterAddedHighlightConnections[player] then
+CharacterAddedHighlightConnections[player]:Disconnect()
+CharacterAddedHighlightConnections[player] = nil
+end
+ApplyHighlightToPlayer(player, false)
+end)
+AddConnection(PlayerRemovingHighlightConnection)
+end
+local function StopHighlightSystem()
+if PlayerAddedHighlightConnection then
+PlayerAddedHighlightConnection:Disconnect()
+PlayerAddedHighlightConnection = nil
+end
+if PlayerRemovingHighlightConnection then
+PlayerRemovingHighlightConnection:Disconnect()
+PlayerRemovingHighlightConnection = nil
+end
+for _, conn in pairs(CharacterAddedHighlightConnections) do
+conn:Disconnect()
+end
+CharacterAddedHighlightConnections = {}
+UpdateAllPlayerHighlights(false)
+end
+local EspStorage = nil
+local EspConnections = {}
+local function CreateEspStorage()
+if not EspStorage then
+EspStorage = Instance.new("Folder")
+EspStorage.Parent = Services.CoreGui
+EspStorage.Name = "Highlight_Storage"
+AddInstance(EspStorage)
+end
+return EspStorage
+end
+local function ClearEspHighlights()
+if EspStorage then
+EspStorage:Destroy()
+EspStorage = nil
+end
+for _, conn in pairs(EspConnections) do
+conn:Disconnect()
+end
+EspConnections = {}
+end
+local function ApplyEspHighlight(plr)
+if not State.ESPHighlightEnabled or not plr or plr == LocalPlayer then return end
+local existingHighlight = EspStorage:FindFirstChild(plr.Name)
+if existingHighlight then return end
+local Highlight = Instance.new("Highlight")
+Highlight.Name = plr.Name
+Highlight.FillColor = Color3.fromRGB(175, 25, 255)
+Highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+Highlight.FillTransparency = 0.5
+Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+Highlight.OutlineTransparency = 0
+Highlight.Parent = CreateEspStorage()
+AddInstance(Highlight)
+local plrchar = plr.Character
+if plrchar then
+Highlight.Adornee = plrchar
+end
+local charAddedConn
+charAddedConn = plr.CharacterAdded:Connect(function(char)
+if State.ESPHighlightEnabled and Highlight and Highlight.Parent then
+Highlight.Adornee = char
+end
+end)
+EspConnections[plr] = charAddedConn
+AddConnection(charAddedConn)
+end
+local function StartEspHighlight()
+if State.ESPHighlightEnabled then return end
+State.ESPHighlightEnabled = true
+ClearEspHighlights()
+CreateEspStorage()
+for _, player in ipairs(Services.Players:GetPlayers()) do
+ApplyEspHighlight(player)
+end
+local playerAddedConn = Services.Players.PlayerAdded:Connect(ApplyEspHighlight)
+EspConnections.PlayerAdded = playerAddedConn
+AddConnection(playerAddedConn)
+local playerRemovingConn = Services.Players.PlayerRemoving:Connect(function(plr)
+if EspStorage and EspStorage:FindFirstChild(plr.Name) then
+EspStorage[plr.Name]:Destroy()
+end
+if EspConnections[plr] then
+EspConnections[plr]:Disconnect()
+EspConnections[plr] = nil
+end
+end)
+EspConnections.PlayerRemoving = playerRemovingConn
+AddConnection(playerRemovingConn)
+Notify("ESP", "ESP Highlight ativado!", "ok")
+end
+local function StopEspHighlight()
+if not State.ESPHighlightEnabled then return end
+State.ESPHighlightEnabled = false
+ClearEspHighlights()
+Notify("ESP", "ESP Highlight desativado!", "fail")
+end
+local SpectateLoopConnection = nil
+local function InitSpectateLoop()
+if SpectateLoopConnection then return end
+Camera.CameraType = Enum.CameraType.Scriptable
+SpectateLoopConnection = Services.RunService.RenderStepped:Connect(function()
+if State.Spectating and State.SpectateTarget and State.SpectateTarget.Character and State.SpectateTarget.Character:FindFirstChild("HumanoidRootPart") then
+local humanoid = State.SpectateTarget.Character:FindFirstChildOfClass("Humanoid")
+if humanoid then
+Camera.CFrame = State.SpectateTarget.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, 10)
+end
+elseif not State.Spectating then
+if Camera.CameraType == Enum.CameraType.Scriptable then
+Camera.CameraType = Enum.CameraType.Custom
+end
+end
+end)
+AddConnection(SpectateLoopConnection)
+end
+local function StopSpectate()
+State.Spectating = false
+State.SpectateTarget = nil
+if SpectateLoopConnection then
+SpectateLoopConnection:Disconnect()
+SpectateLoopConnection = nil
+end
+Camera.CameraType = Enum.CameraType.Custom
+if LocalPlayer.Character then
+local humanoid = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+if humanoid then Camera.CameraSubject = humanoid end
+end
+end
+local FarmGariConnection = nil
+local LastSwitchTimeGari = 0
+local CurrentTargetIndexGari = 1
+local function StartAutoFarmGari()
+if FarmGariConnection then FarmGariConnection:Disconnect() end
+FarmGariConnection = Services.RunService.Heartbeat:Connect(function()
+if not State.AutoFarmGariEnabled then return end
+local character = LocalPlayer.Character
+if not character then return end
+local humanoid = character:FindFirstChildOfClass("Humanoid")
+local hrp = character:FindFirstChild("HumanoidRootPart")
+if not humanoid or humanoid.Health <= 0 or not hrp then return end
+local now = tick()
+if now - LastSwitchTimeGari >= 5 then
+LastSwitchTimeGari = now
+CurrentTargetIndexGari = CurrentTargetIndexGari == 1 and 2 or 1
+hrp.CFrame = FarmPoints.Gari[CurrentTargetIndexGari]
+end
+HandleProximityPrompts(hrp, State.AutoFarmGariEnabled)
+end)
+AddConnection(FarmGariConnection)
+end
+local FarmFazendeiroConnection = nil
+local LastSwitchTimeFazendeiro = 0
+local CurrentTargetIndexFazendeiro = 1
+local function StartAutoFarmFazendeiro()
+if FarmFazendeiroConnection then FarmFazendeiroConnection:Disconnect() end
+FarmFazendeiroConnection = Services.RunService.Heartbeat:Connect(function()
+if not State.AutoFarmFazendeiroEnabled then return end
+local character = LocalPlayer.Character
+if not character then return end
+local humanoid = character:FindFirstChildOfClass("Humanoid")
+local hrp = character:FindFirstChild("HumanoidRootPart")
+if not humanoid or humanoid.Health <= 0 or not hrp then return end
+local now = tick()
+if now - LastSwitchTimeFazendeiro >= 5 then
+LastSwitchTimeFazendeiro = now
+CurrentTargetIndexFazendeiro = CurrentTargetIndexFazendeiro == 1 and 2 or 1
+hrp.CFrame = FarmPoints.Fazendeiro[CurrentTargetIndexFazendeiro]
+end
+HandleProximityPrompts(hrp, State.AutoFarmFazendeiroEnabled)
+end)
+AddConnection(FarmFazendeiroConnection)
+end
+local function StopAllFarms()
+if FarmGariConnection then FarmGariConnection:Disconnect() FarmGariConnection = nil end
+if FarmFazendeiroConnection then FarmFazendeiroConnection:Disconnect() FarmFazendeiroConnection = nil end
+end
+local NoclipConnection = nil
+local function SetCharacterCollisions(collide)
+if LocalPlayer.Character then
+for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+if part:IsA("BasePart") then
+part.CanCollide = collide
+end
+end
+end
+end
+local function StartNoclip()
+if NoclipConnection then return end
+NoclipConnection = Services.RunService.RenderStepped:Connect(function()
+SetCharacterCollisions(false)
+end)
+AddConnection(NoclipConnection)
+end
+local function StopNoclip()
+if NoclipConnection then
+NoclipConnection:Disconnect()
+NoclipConnection = nil
+end
+SetCharacterCollisions(true)
+end
+local FlyOrpheusGui = nil
+local FlyOrpheusMoveY = 0
+local FlyOrpheusLoopConnection = nil
+local OriginalGravity = Services.Workspace.Gravity
+local function CreateFlyOrpheusGui()
+if FlyOrpheusGui then return end
+FlyOrpheusGui = Instance.new("ScreenGui")
+FlyOrpheusGui.Name = "FlyOrpheusGui"
+FlyOrpheusGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+FlyOrpheusGui.ResetOnSpawn = false
+AddInstance(FlyOrpheusGui)
+local toggle = Instance.new("TextButton")
+toggle.Size = UDim2.new(0, 120, 0, 45)
+toggle.Position = UDim2.new(0, 10, 1, -60)
+toggle.AnchorPoint = Vector2.new(0, 1)
+toggle.Text = "ðŸš€ Fly OFF"
+toggle.Font = Enum.Font.GothamBold
+toggle.TextSize = 18
+toggle.BackgroundColor3 = Color3.fromRGB(30,30,30)
+toggle.TextColor3 = Color3.new(1,1,1)
+toggle.Parent = FlyOrpheusGui
+local function roundBtn(txt, pos)
+local b = Instance.new("TextButton")
+b.Size = UDim2.new(0, 60, 0, 60)
+b.Position = pos
+b.AnchorPoint = Vector2.new(1, 1)
+b.Text = txt
+b.Font = Enum.Font.GothamBold
+b.TextSize = 28
+b.BackgroundColor3 = Color3.fromRGB(40,40,40)
+b.TextColor3 = Color3.new(1,1,1)
+b.Parent = FlyOrpheusGui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(1, 0)
+corner.Parent = b
+return b
+end
+local upBtn = roundBtn("â–²", UDim2.new(1, -150, 1, -150))
+local downBtn = roundBtn("â–¼", UDim2.new(1, -70, 1, -80))
+AddConnection(upBtn.MouseButton1Down:Connect(function() FlyOrpheusMoveY = 1 end))
+AddConnection(upBtn.MouseButton1Up:Connect(function() FlyOrpheusMoveY = 0 end))
+AddConnection(downBtn.MouseButton1Down:Connect(function() FlyOrpheusMoveY = -1 end))
+AddConnection(downBtn.MouseButton1Up:Connect(function() FlyOrpheusMoveY = 0 end))
+local function UpdateFlyState(state)
+State.FlyOrpheusEnabled = state
+toggle.Text = state and "ðŸš€ Fly ON" or "ðŸš€ Fly OFF"
+local char = LocalPlayer.Character
+local hrp = char and char:FindFirstChild("HumanoidRootPart")
+local hum = char and char:FindFirstChildOfClass("Humanoid")
+if state then
+OriginalGravity = Services.Workspace.Gravity
+Services.Workspace.Gravity = 0
+if hum then hum.PlatformStand = true end
+if not FlyOrpheusLoopConnection then
+FlyOrpheusLoopConnection = Services.RunService.Heartbeat:Connect(function(dt)
+if not State.FlyOrpheusEnabled or not hrp or not hum then return end
+local move = hum.MoveDirection
+local movement = Vector3.new(0,0,0)
+if move.Magnitude > 0 then
+movement = movement + (move * State.FlyOrpheusSpeed)
+hrp.CFrame = CFrame.new(hrp.Position, hrp.Position + move)
+end
+movement = movement + Vector3.new(0, FlyOrpheusMoveY * State.FlyOrpheusSpeed, 0)
+if movement.Magnitude > 0 then
+hrp.AssemblyLinearVelocity = movement * 10
+else
+hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+end
+hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+end)
+AddConnection(FlyOrpheusLoopConnection)
+end
+Notify("Fly Orpheus", "Fly ativado! Velocidade: " .. State.FlyOrpheusSpeed, "ok")
+else
+if FlyOrpheusLoopConnection then FlyOrpheusLoopConnection:Disconnect() FlyOrpheusLoopConnection = nil end
+Services.Workspace.Gravity = OriginalGravity
+FlyOrpheusMoveY = 0
+if hum then hum.PlatformStand = false end
+if hrp then
+hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+end
+Notify("Fly Orpheus", "Fly desativado!", "fail")
+end
+end
+AddConnection(toggle.MouseButton1Click:Connect(function()
+UpdateFlyState(not State.FlyOrpheusEnabled)
+end))
+AddConnection(LocalPlayer.CharacterAdded:Connect(function(c)
+if State.FlyOrpheusEnabled then
+UpdateFlyState(false)
+end
+if FlyOrpheusGui and not FlyOrpheusGui.Parent then
+FlyOrpheusGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+end))
+Notify("Fly Orpheus", "Interface do Fly carregada!", "ok")
+end
+local function ToggleFlyOrpheus(state)
+if state then
+CreateFlyOrpheusGui()
+FlyOrpheusGui.Enabled = true
+local toggleButton = FlyOrpheusGui:FindFirstChild("TextButton")
+if toggleButton and toggleButton.Text == "ðŸš€ Fly OFF" then
+toggleButton.MouseButton1Click:Fire()
+end
+else
+if FlyOrpheusGui then
+local toggleButton = FlyOrpheusGui:FindFirstChild("TextButton")
+if toggleButton and toggleButton.Text == "ðŸš€ Fly ON" then
+toggleButton.MouseButton1Click:Fire()
+end
+FlyOrpheusGui.Enabled = false
+end
+end
+end
+local AutoClickerConnection = nil
+local function ActivateProximityPrompts()
+local character = LocalPlayer.Character
+if not character then return end
+local hrp = character:FindFirstChild("HumanoidRootPart")
+if not hrp then return end
+for _, obj in ipairs(Services.Workspace:GetDescendants()) do
+if obj:IsA("ProximityPrompt") and obj.Enabled then
+local parent = obj.Parent
+if parent and parent:IsA("BasePart") then
+local dist = (parent.Position - hrp.Position).Magnitude
+if dist < 10 then
+pcall(function() fireproximityprompt(obj) end)
+end
+end
+end
+end
+end
+local function StartAutoClicker()
+if AutoClickerConnection then AutoClickerConnection:Disconnect() end
+AutoClickerConnection = Services.RunService.Heartbeat:Connect(function()
+if State.AutoClickerEnabled then
+ActivateProximityPrompts()
+end
+end)
+AddConnection(AutoClickerConnection)
+end
+local function StopAutoClicker()
+if AutoClickerConnection then
+AutoClickerConnection:Disconnect()
+AutoClickerConnection = nil
+end
+end
+local FOVCircleGui = nil
+local FOVCircleInstance = nil
